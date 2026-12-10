@@ -130,6 +130,9 @@ Hela produkten kör lokalt utan backend. Följande återstående punkter kan int
 - **AI-brev utan egen nyckel.** M8 kör deterministiskt som default + äkta AI via användarens egen Anthropic-nyckel. En delad nyckel kräver backend-proxy (annars exponeras nyckeln).
 - **Kryptering i vila på appnivå.** Lokalt skyddas data av OS/webbläsare; äkta app-kryptering kräver en backend-nyckel.
 
+## 2026-12-10 — Deployad till produktion
+`b9f0e11` deployad (`vercel --prod`), sokt-delta.vercel.app laddar nya ortfältet ("Alla orter — skriv ort eller län") utan konsolfel. Migrationen `20261210120000_rapporterad.sql` väntar fortfarande — tills dess stannar markeringen på enheten.
+
 ## 2026-09-08 — Heisenberg NOT CLEAN på comboboxen åtgärdad (finalize före submit)
 
 ### Fixat (alla fyra villkoren)
