@@ -27,13 +27,13 @@ describe('newJobIds', () => {
   })
 })
 
-const muni = (id: string) => (id === 'm1' ? 'Uppsala' : undefined)
+const muni = (id: string) => (id === 'otaF_bQY_4ZD' ? 'Uppsala' : undefined)
 const work = (id: string) => (id === 'w1' ? 'Heltid' : undefined)
 
 describe('savedSearchSummary', () => {
   it('joins the active filters', () => {
     expect(
-      savedSearchSummary({ q: 'lokalvårdare', municipalityId: 'm1', worktimeExtentId: 'w1' }, muni, work),
+      savedSearchSummary({ q: 'lokalvårdare', municipalityId: 'otaF_bQY_4ZD', worktimeExtentId: 'w1' }, muni, work),
     ).toBe('lokalvårdare · Uppsala · Heltid')
   })
 
@@ -69,20 +69,20 @@ function saved(partial: Partial<SavedSearch> & { id: string }): SavedSearch {
 
 describe('searchKey', () => {
   it('ignores case and surrounding spaces in the query', () => {
-    expect(searchKey({ q: ' Diskare ', municipalityId: 'm1', worktimeExtentId: 'w1' })).toBe(
-      searchKey({ q: 'diskare', municipalityId: 'm1', worktimeExtentId: 'w1' }),
+    expect(searchKey({ q: ' Diskare ', municipalityId: 'otaF_bQY_4ZD', worktimeExtentId: 'w1' })).toBe(
+      searchKey({ q: 'diskare', municipalityId: 'otaF_bQY_4ZD', worktimeExtentId: 'w1' }),
     )
   })
 
   it('separates the fields so values cannot bleed into each other', () => {
-    expect(searchKey({ q: 'a', municipalityId: 'b', worktimeExtentId: '' })).not.toBe(
+    expect(searchKey({ q: 'a', municipalityId: 'mc45_ki9_Bv3', worktimeExtentId: '' })).not.toBe(
       searchKey({ q: 'a b', municipalityId: '', worktimeExtentId: '' }),
     )
   })
 
   it('distinguishes different filters', () => {
-    expect(searchKey({ q: 'diskare', municipalityId: 'm1', worktimeExtentId: '' })).not.toBe(
-      searchKey({ q: 'diskare', municipalityId: 'm2', worktimeExtentId: '' }),
+    expect(searchKey({ q: 'diskare', municipalityId: 'otaF_bQY_4ZD', worktimeExtentId: '' })).not.toBe(
+      searchKey({ q: 'diskare', municipalityId: 'PVZL_BQT_XtL', worktimeExtentId: '' }),
     )
   })
 
@@ -93,20 +93,20 @@ describe('searchKey', () => {
   })
 
   it('treats an old tag without the field exactly as openForAll false', () => {
-    expect(searchKey({ q: 'diskare', municipalityId: 'm1', worktimeExtentId: '' })).toBe(
-      searchKey({ q: 'diskare', municipalityId: 'm1', worktimeExtentId: '', openForAll: false }),
+    expect(searchKey({ q: 'diskare', municipalityId: 'otaF_bQY_4ZD', worktimeExtentId: '' })).toBe(
+      searchKey({ q: 'diskare', municipalityId: 'otaF_bQY_4ZD', worktimeExtentId: '', openForAll: false }),
     )
   })
 })
 
 describe('findSavedSearch', () => {
   const list = [
-    saved({ id: 'a', q: 'diskare', municipalityId: 'm1' }),
+    saved({ id: 'a', q: 'diskare', municipalityId: 'otaF_bQY_4ZD' }),
     saved({ id: 'b', q: 'lokalvårdare' }),
   ]
 
   it('finds by normalized key', () => {
-    expect(findSavedSearch(list, { q: '  DISKARE', municipalityId: 'm1', worktimeExtentId: '' })?.id).toBe('a')
+    expect(findSavedSearch(list, { q: '  DISKARE', municipalityId: 'otaF_bQY_4ZD', worktimeExtentId: '' })?.id).toBe('a')
   })
 
   it('returns undefined when no filters match', () => {
@@ -283,5 +283,53 @@ describe('evictOverCap', () => {
       saved({ id: 'd', lastUsedAt: 40 }),
     ]
     expect(evictOverCap(list, 2).map((s) => s.id)).toEqual(['a', 'd'])
+  })
+})
+
+describe('flera orter i en tagg (kommaseparerat i municipalityId)', () => {
+  const names: Record<string, string> = {
+    PVZL_BQT_XtL: 'Göteborg',
+    mc45_ki9_Bv3: 'Mölndal',
+    zdoY_6u5_Krt: 'Västra Götalands län',
+  }
+  const name = (id: string) => names[id]
+
+  it('samma uppsättning i annan ordning är SAMMA tagg (ingen dubblett)', () => {
+    const one = { q: 'lokalvårdare', municipalityId: 'PVZL_BQT_XtL,mc45_ki9_Bv3', worktimeExtentId: '' }
+    const two = { q: 'lokalvårdare', municipalityId: 'mc45_ki9_Bv3,PVZL_BQT_XtL', worktimeExtentId: '' }
+    expect(searchKey(one)).toBe(searchKey(two))
+    const list = upsertSearch([], saved({ id: 'x', ...one }), 1)
+    expect(upsertSearch(list, saved({ id: 'y', ...two }), 2)).toHaveLength(1)
+  })
+
+  it('en gammal tagg med ett enda id har oförändrad identitet', () => {
+    expect(searchKey({ q: 'q', municipalityId: 'PVZL_BQT_XtL', worktimeExtentId: '' })).toBe(
+      ['q', 'PVZL_BQT_XtL', '', ''].join('\u0000'),
+    )
+  })
+
+  it('en uppsättning är inte samma tagg som en delmängd', () => {
+    expect(searchKey({ q: 'q', municipalityId: 'PVZL_BQT_XtL,mc45_ki9_Bv3', worktimeExtentId: '' })).not.toBe(
+      searchKey({ q: 'q', municipalityId: 'PVZL_BQT_XtL', worktimeExtentId: '' }),
+    )
+  })
+
+  it('namnet visar orterna läsbart, kortat när det är många', () => {
+    expect(
+      savedSearchSummary({ q: 'lokalvårdare', municipalityId: 'mc45_ki9_Bv3,PVZL_BQT_XtL', worktimeExtentId: '' }, name, work),
+    ).toBe('lokalvårdare · Göteborg, Mölndal')
+    expect(
+      savedSearchSummary({ q: '', municipalityId: 'zdoY_6u5_Krt', worktimeExtentId: '' }, name, work),
+    ).toBe('Västra Götalands län')
+  })
+
+  it('okända id:n saneras bort ur identiteten: samma beteende ⇒ samma tagg', () => {
+    const a = { q: 'q', municipalityId: 'okand,PVZL_BQT_XtL', worktimeExtentId: '' }
+    const b = { q: 'q', municipalityId: 'PVZL_BQT_XtL', worktimeExtentId: '' }
+    expect(searchKey(a)).toBe(searchKey(b))
+    // En tagg med bara okända id:n är numera "hela Sverige" — samma som ingen ort.
+    expect(searchKey({ q: 'q', municipalityId: 'okand', worktimeExtentId: '' })).toBe(
+      searchKey({ q: 'q', municipalityId: '', worktimeExtentId: '' }),
+    )
   })
 })

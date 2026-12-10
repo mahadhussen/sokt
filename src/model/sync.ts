@@ -14,8 +14,17 @@
 //  * An existing local row is never overwritten by the account's copy. Both
 //    sides are the same participant's own edits, and the one in front of them
 //    is the one they can see.
+//  * The ONE exception is the "already reported to AF" mark (reportedAt +
+//    reportedChangedAt). There the LATEST CHANGE WINS, in both directions and
+//    including removals — see model/reportMark. A local row adopts the
+//    account's mark when the account's change is newer; a local mark change the
+//    account has not seen yet is pushed up (unless the account's table has no
+//    such columns yet, remote.reportedAtSupported === false). The mark is NOT
+//    sticky: a removed mark stays removed, so a falsely green application is
+//    never hidden by "show only unreported" and under-reported to AF.
 
 import type { Application, Profile } from './types'
+import { markIsNewer, withNewerMark } from './reportMark'
 
 export interface LocalState {
   profile: Profile | null
@@ -26,6 +35,9 @@ export interface RemoteSnapshot {
   profile: Profile | null
   applications: Application[]
   deletedIds: string[]
+  // False when the account's applications table is known not to have the
+  // reported_at column yet (migration not run). Undefined = unknown.
+  reportedAtSupported?: boolean
 }
 
 export interface MergedState {
@@ -45,12 +57,26 @@ export function mergeRemote(local: LocalState, remote: RemoteSnapshot): MergedSt
   const localIds = new Set(kept.map((a) => a.id))
   const fromAccount = remote.applications.filter((a) => !localIds.has(a.id))
 
+  const remoteById = new Map(remote.applications.map((a) => [a.id, a]))
+  const withMarks = kept.map((a) => {
+    const theirs = remoteById.get(a.id)
+    return theirs ? withNewerMark(a, theirs) : a
+  })
+
   const remoteIds = new Set([...remote.applications.map((a) => a.id), ...remote.deletedIds])
-  const toUpload = kept.filter((a) => !remoteIds.has(a.id))
+  const neverUploaded = withMarks.filter((a) => !remoteIds.has(a.id))
+  const marksToPush =
+    remote.reportedAtSupported === false
+      ? []
+      : withMarks.filter((a) => {
+          const theirs = remoteById.get(a.id)
+          return theirs !== undefined && markIsNewer(a, theirs)
+        })
+  const toUpload = [...neverUploaded, ...marksToPush]
 
   return {
     profile: local.profile ?? remote.profile,
-    applications: [...kept, ...fromAccount],
+    applications: [...withMarks, ...fromAccount],
     toUpload,
     addedFromAccount: fromAccount.length,
     removedAsDeleted,

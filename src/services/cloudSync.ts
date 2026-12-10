@@ -25,6 +25,10 @@ export interface RemoteState {
   // Whether the account has a CV in cloud storage, and its labels — so a fresh
   // device knows to download it. Filnamn/text kommer från profiles-raden.
   cvMeta: { fileName: string; text: string; byteSize: number } | null
+  // Har applications-tabellen kolumnen reported_at? Känt av formen på de
+  // hämtade raderna (select * tar med kolumnen även när den är null). Undefined
+  // när kontot inte har några rader att avgöra utifrån.
+  reportedAtSupported?: boolean
 }
 
 export interface CloudSync {
@@ -52,6 +56,10 @@ interface Row {
   job_url: string | null
   status: string
   deleted_at: string | null
+  // Läggs till av migrationen 20261210120000_rapporterad.sql. Saknas helt i
+  // raderna så länge migrationen inte körts — all kod här tål det.
+  reported_at?: string | null
+  reported_changed_at?: number | string | null // bigint, epoch ms
 }
 
 function toApplication(row: Row): unknown {
@@ -66,11 +74,20 @@ function toApplication(row: Row): unknown {
     channel: row.channel,
     jobUrl: row.job_url ?? undefined,
     status: row.status,
+    reportedAt: row.reported_at ?? undefined,
+    reportedChangedAt:
+      row.reported_changed_at === null || row.reported_changed_at === undefined
+        ? undefined
+        : Number(row.reported_changed_at),
   }
 }
 
-function toRow(application: Application, userId: string): Record<string, unknown> {
-  return {
+function toRow(
+  application: Application,
+  userId: string,
+  withReportedAt: boolean,
+): Record<string, unknown> {
+  const row: Record<string, unknown> = {
     id: application.id,
     user_id: userId,
     job_title: application.jobTitle,
@@ -85,6 +102,28 @@ function toRow(application: Application, userId: string): Record<string, unknown
     deleted_at: null,
     updated_at: new Date().toISOString(),
   }
+  // Alltid med (null när ej markerad) så att en avmarkering faktiskt skrivs.
+  if (withReportedAt) {
+    row.reported_at = application.reportedAt ?? null
+    row.reported_changed_at = application.reportedChangedAt ?? null
+  }
+  return row
+}
+
+// Kolumnerna reported_at och reported_changed_at finns först när migrationen körts i produktion. Tills
+// dess får synken INTE gå sönder: PostgREST svarar PGRST204 ("Could not find
+// the 'reported_at' column") och då sparas ansökan igen utan kolumnen. Minns
+// utfallet resten av sidladdningen så varje ny skrivning inte kostar två
+// anrop. (Modulnivå, inte per createSupabaseSync: storen skapar en ny
+// instans per operation.)
+let reportedAtColumnMissing = false
+
+function isMissingReportedAt(error: { code?: string; message: string } | null): boolean {
+  if (!error) return false
+  return (
+    error.code === 'PGRST204' ||
+    /could not find the 'reported_(at|changed_at)' column/i.test(error.message)
+  )
 }
 
 function fail(what: string, error: { message: string } | null): void {
@@ -110,6 +149,10 @@ export function createSupabaseSync(db: SupabaseClient, userId: string): CloudSyn
         if (isApplication(candidate)) live.push(candidate)
       }
 
+      const reportedAtSupported =
+        rows.length > 0 && !reportedAtColumnMissing ? 'reported_at' in rows[0] : undefined
+      if (reportedAtSupported === false) reportedAtColumnMissing = true
+
       const profileResult = await db.from('profiles').select('*')
       fail('Kunde inte hämta din profil', profileResult.error)
       const profileRow = (profileResult.data ?? [])[0] as
@@ -129,6 +172,7 @@ export function createSupabaseSync(db: SupabaseClient, userId: string): CloudSyn
       return {
         applications: live,
         deletedIds,
+        reportedAtSupported: reportedAtColumnMissing ? false : reportedAtSupported,
         cvMeta: profileRow?.cv_file_name
           ? {
               fileName: profileRow.cv_file_name,
@@ -150,9 +194,15 @@ export function createSupabaseSync(db: SupabaseClient, userId: string): CloudSyn
     },
 
     async upsertApplication(application) {
-      const { error } = await db
+      let { error } = await db
         .from('applications')
-        .upsert(toRow(application, userId), { onConflict: 'id' })
+        .upsert(toRow(application, userId, !reportedAtColumnMissing), { onConflict: 'id' })
+      if (!reportedAtColumnMissing && isMissingReportedAt(error)) {
+        reportedAtColumnMissing = true
+        ;({ error } = await db
+          .from('applications')
+          .upsert(toRow(application, userId, false), { onConflict: 'id' }))
+      }
       fail('Kunde inte spara ansökan i molnet', error)
     },
 

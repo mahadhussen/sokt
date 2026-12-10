@@ -11,8 +11,9 @@ import { canonicalOccupation } from "../jobs/taxonomy";
 import { searchJobs, PAGE_SIZE, MAX_OFFSET } from "../services/jobtech";
 import { searchJobLinks } from "../services/joblinks";
 import { sourceHost } from "../jobs/mapJobLinksAd";
-import { MunicipalityCombobox } from "./MunicipalityCombobox";
-import type { MunicipalityComboboxHandle } from "./MunicipalityCombobox";
+import { sanitizePlaces } from "../jobs/places";
+import { PlaceCombobox } from "./PlaceCombobox";
+import type { PlaceComboboxHandle } from "./PlaceCombobox";
 import { OccupationCombobox } from "./OccupationCombobox";
 import { WORKTIME_EXTENTS } from "../jobs/filters";
 import { findSavedSearch, newJobIds } from "../jobs/savedSearch";
@@ -619,9 +620,11 @@ export function JobsView() {
   const cacheLastSearch = useSoktStore((s) => s.cacheLastSearch);
   const { t } = useT();
   const [q, setQ] = useState("");
+  // Valda orter: kommaseparerade id:n (kommuner och län, se jobs/places.ts);
+  // ett enda id är det gamla formatet. Fältnamnet är kvar av kompatibilitetsskäl.
   const [municipalityId, setMunicipalityId] = useState("");
   // Submit-vägen måste kunna finalisera ortfältet synkront (se search()).
-  const ortRef = useRef<MunicipalityComboboxHandle>(null);
+  const ortRef = useRef<PlaceComboboxHandle>(null);
   // Enter i yrkesrutan (utan markerat förslag) ska skicka formuläret —
   // samma väg som Sök-knappen, så ortfältets finalize körs likadant.
   const formRef = useRef<HTMLFormElement>(null);
@@ -665,7 +668,7 @@ export function JobsView() {
   useEffect(() => {
     if (searched || !lastSearch) return;
     setQ(lastSearch.q);
-    setMunicipalityId(lastSearch.municipalityId);
+    setMunicipalityId(sanitizePlaces(lastSearch.municipalityId));
     setWorktimeExtentId(lastSearch.worktimeExtentId);
     setSimpleOnly(lastSearch.simpleOnly);
     setResultSimple(lastSearch.simpleOnly);
@@ -820,8 +823,8 @@ export function JobsView() {
 
   function search(event: FormEvent) {
     event.preventDefault();
-    // Finalisera ortfältet FÖRE sökningen: entydig text löses till sitt
-    // kommun-id ("malmo" ⇒ Malmö), felstavad/otydlig text töms. Utan detta
+    // Finalisera ortfältet FÖRE sökningen: entydig text löses till ett chip
+    // ("malmo" ⇒ Malmö), felstavad/otydlig text töms; redan valda chips består. Utan detta
     // kunde Enter på en felstavning ("göteborj") eller Escape+Enter skicka
     // sökningen mot ALLA orter medan fältet fortfarande visade en ort som
     // inte filtrerade. Returvärdet används direkt i anropet — state-
@@ -841,10 +844,10 @@ export function JobsView() {
   // mark all happen inside runSearch — one path for typed and tapped searches.
   function applySaved(s: (typeof savedSearches)[number]) {
     setQ(s.q);
-    setMunicipalityId(s.municipalityId);
+    setMunicipalityId(sanitizePlaces(s.municipalityId));
     setWorktimeExtentId(s.worktimeExtentId);
     setOpenForAll(Boolean(s.openForAll));
-    void runSearch(s);
+    void runSearch({ ...s, municipalityId: sanitizePlaces(s.municipalityId) });
   }
 
   // The ads are already here, so flipping a display filter is instant and
@@ -953,7 +956,7 @@ export function JobsView() {
           onChange={setQ}
           onSubmit={() => formRef.current?.requestSubmit()}
         />
-        <MunicipalityCombobox
+        <PlaceCombobox
           ref={ortRef}
           value={municipalityId}
           onChange={setMunicipalityId}

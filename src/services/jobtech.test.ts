@@ -103,3 +103,33 @@ describe('sidhämtning', () => {
     expect(second.searchParams.get('offset')).toBe('100')
   })
 })
+
+describe('flera orter och län (verifierat mot live-API:t 2026-12-10: upprepade parametrar = ELLER)', () => {
+  const GBG = 'PVZL_BQT_XtL'
+  const MOLNDAL = 'mc45_ki9_Bv3'
+  const VG = 'zdoY_6u5_Krt'
+  const HALLAND = 'wjee_qH2_yb6'
+
+  it('flera kommuner ⇒ upprepade municipality-parametrar', () => {
+    const url = new URL(buildSearchUrl({ municipalityId: `${GBG},${MOLNDAL}` }))
+    expect(url.searchParams.getAll('municipality')).toEqual([GBG, MOLNDAL])
+    expect(url.searchParams.has('region')).toBe(false)
+    // Kommaseparerad sträng i EN parameter vore ett tyst fel — API:t förstår den inte.
+    expect(url.search).not.toContain('%2C')
+  })
+
+  it('län ⇒ upprepade region-parametrar, kommun ⇒ municipality i samma fråga', () => {
+    const url = new URL(buildSearchUrl({ municipalityId: `${VG},${HALLAND},${GBG}` }))
+    expect(url.searchParams.getAll('region').sort()).toEqual([HALLAND, VG].sort())
+    expect(url.searchParams.getAll('municipality')).toEqual([GBG])
+  })
+
+  it('arkivet: länskoder och kommunkoder, aldrig concept-id', () => {
+    const url = new URL(
+      buildSearchUrl({ municipalityId: `${VG},${HALLAND},${GBG}`, onDate: '2026-08-31' }, true),
+    )
+    expect(url.searchParams.getAll('region').sort()).toEqual(['13', '14'])
+    expect(url.searchParams.getAll('municipality')).toEqual(['1480'])
+    expect(url.search).not.toContain(VG)
+  })
+})

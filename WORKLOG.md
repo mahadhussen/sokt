@@ -1,3 +1,126 @@
+## 2026-12-10 — Flerval av län/orter, senaste överst + filter, markera som rapporterad (BOB, OCOMMITTAT)
+
+**NEEDS-DECISION (Mahad):** migrationen `supabase/migrations/20261210120000_rapporterad.sql`
+(`alter table applications add column if not exists reported_at date;`) är SKRIVEN MEN INTE KÖRD.
+Tills den körts i produktion sparas ansökningar utan kolumnen (PGRST204 fångas, nytt försök utan
+`reported_at`) och markeringen "rapporterad" finns bara på enheten där den gjordes (plus den
+backup/export). Inget går sönder utan migrationen. Kör via db-migrate-skillen när du vill.
+
+### Byggt
+1. **Flerval av län och kommuner (Jobb).** Nya `src/jobs/regions.ts` (21 län, genererad, ändra inte
+   för hand) och `src/jobs/places.ts` (ren: parse/encode/normalisera, matchPlaces med län först,
+   resolvePlace med länets kortnamn "halland", `applyPlaceParams`). `MunicipalityCombobox` →
+   `PlaceCombobox`: chips med kryss, fältet töms, fokus ligger kvar, län märkta med ordet "län".
+   finalize() före submit, onMouseDown+preventDefault, aria-activedescendant, 44px, ort-listans
+   max-height-formel: alla kvar. `buildSearchUrl` (live + arkiv) och JobAd Links: kommuner ⇒ upprepade
+   `municipality`, län ⇒ upprepade `region`; arkivet får KODER.
+2. **Senaste överst + filter.** EN sorteringsregel `sortNewestFirst` (`src/report/applicationList.ts`):
+   nyaste `appliedAt` överst, vid samma datum den senast tillagda (högre index; addApplicationCommand
+   lägger sist). Används av Ansökningar och av `activityReport` (alltså även text/CSV/PDF). Ansökningar
+   fick status-chips (Alla / Inte rapporterade / Rapporterade) och månad-chips (bara månader med
+   ansökningar, nyaste först), antal på varje chip (= vad man får om man trycker, med andra filtret
+   fasthållet).
+3. **Markera som rapporterad.** `Application.reportedAt?: string` (lokalt ISO-datum via `todayIso`),
+   `setReportedCommand` (en rad eller många, Ångra tar tillbaka exakt det), grönt kort/rad med
+   ordet "Rapporterad till AF <datum>" (datumet bidi-isolerat så arabiska inte vänder det), knapp
+   "Markera som rapporterad" / "Rapporterad ✓ (ångra)" i Ansökningar OCH per rad i Rapport.
+   Rapport: "Markera alla N i perioden som rapporterade" + kryss "Visa bara ej rapporterade" (standard
+   AV, "N redan rapporterade är dolda" säger vad som döljs) som styr tabell, kopiera, CSV och PDF.
+   SCHEMA_VERSION orörd (1), valfritt fält, gamla poster = ej rapporterade.
+4. **Molnsynk.** `reported_at` i toRow/toApplication. Saknas kolumnen: PGRST204 ⇒ retry utan den,
+   utfallet minns på modulnivå (nästa skrivning kostar ett anrop). Annat fel (RLS m.fl.) retryas INTE.
+   Pull tål saknad kolumn (undefined ⇒ ingen markering, `reportedAtSupported=false`).
+
+### Beslut (och alternativ jag förkastade)
+- **Format för flera orter:** kommaseparerad, id-sorterad sträng i SAMMA fält `municipalityId`
+  (förslaget). Ett enda id är byte för byte det gamla ⇒ gamla taggar och "senaste sökningen" fungerar
+  utan migrering. Alternativ: nytt fält `placeIds: string[]` — förkastat, hade krävt migrering av
+  taggar, cache, backup och synk. Kommun- och läns-id:n är disjunkta och saknar komma (testlåst).
+- **Okänt id** ~~passerar som kommun live~~ — ersatt i rond 1: filtreras bort överallt via `sanitizePlaces` (se nedan).
+- **Gotland:** kommunen och länet heter nästan lika; exakt namn "gotland" ⇒ kommunen, "gotlands län"
+  ⇒ länet. Kortnamnsalias för län ("halland", "skane") gäller bara när inget fullständigt namn matchar.
+- **Fokus kvar efter val** (gamla combobox blurrade för att fälla tangentbordet): flerval vill lägga
+  till fler utan att tangentbordet försvinner efter varje val.
+- **Backspace i tomt fält tar INTE bort senaste chipet** (vanligt mönster, men en oavsiktlig radering
+  för målgruppen); kryss på varje chip + rensa-kryss räcker.
+- **`ReportRow` fick `id` och `reportedAt`** (behövs för markera per rad). De är bokföring, inte AF-
+  fält, och finns aldrig i text/CSV/PDF. ARCHITECTURE.md-modellen fick motsvarande valfria rad.
+- **Ordningsändringen i `activityReport` (stigande ⇒ fallande) är avsiktlig.** Testet som låste
+  stigande ordning uppdaterat med motivering (stärkt: nu även samma-dag-regeln). Två fixturer (ReportRow
+  i applicationStats/reportPdf-testen) fick `id`; buildManualApplication-testets facit fick `id`.
+- **mergeRemote / markeringen (OMGJORD efter Heisenberg D2):** den första klibbiga (union) regeln
+  förkastades: avmarkerad på A + markerad kvar på B återinförde markeringen och en felaktigt grön
+  ansökan döljs av "visa bara ej rapporterade" ⇒ underrapportering mot AF. Nu vinner SENASTE ÄNDRINGEN:
+  `Application.reportedChangedAt` (epoch ms) stämplas vid markering, avmarkering OCH Ångra (Ångra är en ny
+  ändring med ny, strikt senare stämpel). `src/model/reportMark.ts` (`withNewerMark`, `markIsNewer`) delas
+  av mergeRemote och mergeBackup. Lika/ingen stämpel ⇒ lokal kopia består. Övriga fält skrivs aldrig över.
+  En lokal nyare ändring (t.ex. A:s avmarkering som inte hann upp) skickas upp vid nästa synk och
+  återinförs aldrig. Migrationen har kolumn `reported_changed_at bigint` (filen ändrad, fortfarande
+  inte körd); PGRST204-fallbacken sparar utan BÅDA kolumnerna.
+- **"Filterberget"-punkten i Bygg INTE-listan** (län) gäller här en uttrycklig beställning från Mahad;
+  byggt som ett flerval i det befintliga ortfältet, ingen ny filterrad.
+
+### Heisenberg-rond 1 (alla fyra blockerare + småsaker rättade)
+- **D1:** markera per rad ligger nu i FÖRSTA kolumnen (44×44 kryssruta-knapp, aria-label med titel,
+  fylld ✓ + grön rad + "Rapporterad till AF <datum>" under titeln). Mätt vid 375 px: x=17–61.
+- **D3:** filtrerad export säger det: text och CSV får först raden "Endast ej rapporterade
+  ansökningar — N redan rapporterade utelämnade", PDF samma rad (röd) och "Antal ansökningar i denna
+  fil", filnamn `-ej-rapporterade`. Ofiltrerad export byte-för-byte som förut (testlås). Gäller bara när
+  något faktiskt utelämnats.
+- **D4:** Ansökningsfilter = segment (Visa: Alla/Inte rapporterade/Rapporterade, med antal) + <select>
+  Månad (Alla månader + månader med ansökningar, nyaste först, antal). Mätt: 19 ansökningar/14
+  månader = 161 px (var 512), en "Alla" bara.
+- **Småsaker:** chips alfabetiska = taggnamn (searchKey fortsatt ordningsoberoende); märket för län
+  heter "hela länet" (inte dubbelt "län"); "region"/"regionen" viks bort ("västra region" ⇒ Västra
+  Götalands län överst, "skåneregionen", bara "region" ⇒ länen); okända id:n filtreras bort live,
+  arkiv, chips, taggnamn och vid inläsning av tagg/senaste sökning (`sanitizePlaces`); datumet i
+  "Rapporterad till AF" har nowrap.
+- **Taggar vid stegvis ortval:** orört. Varje ändrat ortval är en ny sökning och därmed en ny
+  identitet (rätt per searchKey); att slå ihop dem skulle kräva att taggidentiteten rördes. Taken på 10
+  taggar (LRU) begränsar skadan.
+
+### Heisenberg-rond 2
+- **D5:** varje stämpel är nu `max(väggklockan, ansökans AKTUELLA stämpel + 1)`, både i apply och
+  invert (läses ur nuvarande state vid körning, inte när kommandot skapades). En ändring gjord på en
+  enhet slår därför alltid varje stämpel enheten redan sett: Ångra efter synk med nyare fjärrstämpel,
+  avmarkering på enhet med efterslående klocka och mark/unmark/mark samma millisekund är testade.
+  **Kvarvarande gräns:** har en enhet aldrig sett den andras nyare ändring avgör väggklockorna; det kan
+  bara stängas helt med en servertidsstämpel.
+- `searchKey` saneras nu med `sanitizePlaces` (okända id:n bort), så samma beteende = samma tagg. En
+  sparad tagg som bara hade okända id:n blir därmed "hela Sverige" (samma nyckel som ingen ort) —
+  accepterat. savedSearch-testernas påhittade id:n (m1, a1 …) byttes mot riktiga id:n eftersom de nu
+  skulle saneras bort; ingen assertion försvagad.
+- Region-alias gäller även vid finalize/blur/Enter: "västra region" ⇒ chipet Västra Götalands län
+  (entydigt prefix); tvetydigt ("väst region") ⇒ ingen gissning, fältet töms.
+- Segmentet är enradigt: "Ej rapporterade" / "غير مُبلَّغة" / "Aan la sheegin", etikett och antal på en
+  rad. Mätt vid 375 px i sv, ar, so: alla 44 px höga, 114–121 px breda.
+
+### Fel jag hittade i mitt eget bygge (mätt i webbläsare, rättat)
+- Chipets kryss blev 107px brett på mobil (`.search-form button {flex:1 1 100%}` gäller även mina
+  knappar) och pressade "Västra Götalands län" till tre rader. Nu 44×44.
+- Ansökningsfiltrets rader staplades en chip per rad: klassnamnet `.filter-group` fanns redan i
+  Jobb-fliken med `flex-direction: column`. Bytt till `.app-filter-row`.
+- Kryssrutan "Visa bara ej rapporterade" hamnade fristående från sin text (global `label`-regel);
+  använder nu `label.checkbox`.
+- Kopieringsrutorna i grönt kort var vita (specificitet); nu transparenta.
+- Datumet i "Rapporterad till AF 2026-12-10" visades som 10-12-2026 i arabiska (UAX#9). Isolerat
+  med `<bdi dir="ltr">` i ny `ReportedNote`.
+
+### Verifierat
+- Grindar: typecheck, oxlint, build, vitest: 354 tester gröna (före: 258).
+- Live-API (2026-12-10): arkivet klarar upprepade `municipality`-koder (1480+1481 ⇒ 5972) och
+  `region=14&region=13` (11695), samt region+municipality blandat; JobAd Links likaså.
+- Webbläsare, 375 px: "väst" ⇒ Västerbottens/Västernorrlands/Västmanlands/Västra Götalands län
+  (märkta "län") före Västervik/Västerås; chip Västra Götalands län + Göteborg ⇒ fetch
+  `municipality=PVZL_BQT_XtL&region=zdoY_6u5_Krt` (292 träffar för personlig assistent), tagg
+  "personlig assistent · Göteborg, Västra Götalands län". Gammal tagg "lokalvårdare · Göteborg"
+  ⇒ ett chip, exakt `municipality=PVZL_BQT_XtL`, 41 träffar. Arabiska/RTL: chips och rensa-kryss
+  speglade, "halland" ⇒ "Hallands län" med märket "مقاطعة". Ansökningar: nyaste överst, filter med
+  rätta antal, markera ⇒ grönt kort + Ångra via kvittot (localStorage kontrollerad), Rapport:
+  markera alla, filter döljer och säger hur många. Kontrast på #d1fae5 mätt: brödtext 14,5:1,
+  statusrad/knapp 6,8:1, Ta bort 5,7:1.
+- INTE verifierat: molnsynk mot riktig Supabase (bara fejkad klient), iPhone/Safari, migrationen.
+
 ## NEEDS-DECISION (öppna — kräver backend/Supabase/BankID)
 Hela produkten kör lokalt utan backend. Följande återstående punkter kan inte byggas ärligt på den lokala stacken och väntar på ett backend-/Supabase-beslut. Alla har en ren söm i koden (StoragePort, letterProvider, freshness-cache) så de aktiveras utan omskrivning:
 - **Äkta JobStream-mirror.** M9 ger en lokal freshness-cache (senaste sökningen sparas + "senast hämtad", återställs offline). En riktig mirror konsumerar JobStreams ändringsström till en databas server-side — kräver backend + lagring + schemalagd körning.

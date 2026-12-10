@@ -50,3 +50,12 @@ describe('model serialization', () => {
     expect(() => deserializeModel('{"schemaVersion":1}')).toThrow(/applications/)
   })
 })
+
+describe('reportedAt i lagrad modell', () => {
+  it('rundar exakt, utan att höja SCHEMA_VERSION (valfritt fält, gamla poster läses som förut)', () => {
+    expect(SCHEMA_VERSION).toBe(1)
+    const marked = { ...application, id: 'a2', reportedAt: '2026-08-03' }
+    const model = { schemaVersion: SCHEMA_VERSION, profile, applications: [application, marked] }
+    expect(deserializeModel(serializeModel(model))).toEqual(model)
+  })
+})

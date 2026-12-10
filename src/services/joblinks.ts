@@ -3,6 +3,7 @@
 // AF duplicates are dropped by the mapper; only truly external ads surface.
 
 import type { Job } from '../model/types'
+import { applyPlaceParams } from '../jobs/places'
 import { mapJobLinksAds } from '../jobs/mapJobLinksAd'
 import type { JobLinksAd } from '../jobs/mapJobLinksAd'
 
@@ -18,7 +19,8 @@ export interface JobLinksParams {
 export function buildJobLinksUrl(params: JobLinksParams): string {
   const url = new URL('/joblinks', BASE_URL)
   if (params.q) url.searchParams.set('q', params.q)
-  if (params.municipalityId) url.searchParams.set('municipality', params.municipalityId)
+  // Kommuner och/eller län, upprepade parametrar (ELLER, mätt 2026-12-10).
+  if (params.municipalityId) applyPlaceParams(url, params.municipalityId)
   url.searchParams.set('limit', String(params.limit ?? 100))
   return url.toString()
 }

@@ -20,7 +20,7 @@ import type { Municipality } from './municipalities'
 // med tangentbordet uppe — fler döljer bara Sök-knappen.
 export const MAX_MUNICIPALITY_MATCHES = 8
 
-function foldName(text: string): string {
+export function foldName(text: string): string {
   return fold(text.replace(/-/g, ' '))
 }
 

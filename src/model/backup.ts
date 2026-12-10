@@ -13,6 +13,7 @@
 
 import type { Application, Profile } from './types'
 import { isApplication, isProfile } from './validate'
+import { withNewerMark } from './reportMark'
 
 export const BACKUP_VERSION = 1 as const
 
@@ -94,15 +95,24 @@ export interface MergeResult {
 
 // Restoring must never destroy. A participant restoring onto a device that
 // already has data keeps everything it had: applications merge by id, and an
-// existing profile wins over the one in the file.
+// existing profile wins over the one in the file. The one field group a backup
+// may update on an existing application is the reported-to-AF mark, by the
+// same rule as sync: the latest change wins (model/reportMark).
 export function mergeBackup(
   current: { profile: Profile | null; applications: Application[] },
   backup: BackupFile,
 ): MergeResult {
+  const fromBackup = new Map(backup.applications.map((a) => [a.id, a]))
   const seen = new Set(current.applications.map((a) => a.id))
   const added = backup.applications.filter((a) => !seen.has(a.id))
   return {
-    applications: [...current.applications, ...added],
+    applications: [
+      ...current.applications.map((a) => {
+        const theirs = fromBackup.get(a.id)
+        return theirs ? withNewerMark(a, theirs) : a
+      }),
+      ...added,
+    ],
     profile: current.profile ?? backup.profile,
     addedApplications: added.length,
   }

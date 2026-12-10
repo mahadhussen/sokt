@@ -26,7 +26,7 @@ import {
   upsertSearch,
 } from '../jobs/savedSearch'
 import type { SavedSearch, SearchInput } from '../jobs/savedSearch'
-import { MUNICIPALITIES } from '../jobs/municipalities'
+import { placeById, sanitizePlaces } from '../jobs/places'
 import { WORKTIME_EXTENTS } from '../jobs/filters'
 import type { CachedSearch } from '../jobs/freshness'
 import type { Lang } from '../i18n/translations'
@@ -495,13 +495,13 @@ export function createSoktStore(
                 worktimeExtentId: input.worktimeExtentId,
                 openForAll: input.openForAll,
               },
-              (id) => MUNICIPALITIES.find((m) => m.id === id)?.name,
+              (id) => placeById(id)?.name,
               (id) => WORKTIME_EXTENTS.find((w) => w.id === id)?.label,
             ),
           // A retype with different casing ("DISKARE") must not rewrite the
           // tag — it keeps the q its name was built from. Same identity anyway.
           q: existing?.q ?? q,
-          municipalityId: input.municipalityId,
+          municipalityId: sanitizePlaces(input.municipalityId),
           worktimeExtentId: input.worktimeExtentId,
           // Stored only when set, so pre-existing tags keep their exact shape.
           ...(input.openForAll ? { openForAll: true } : {}),

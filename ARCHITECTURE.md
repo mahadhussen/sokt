@@ -49,6 +49,9 @@ Dependency rule: model, jobs, report, apply are pure and never import render, ui
       surveyAnswered: boolean;              // AF field, ja or nej
       municipality: string;                 // AF field, ort
       channel: string; jobUrl?: string; status: 'sent'|'draft';
+      reportedAt?: string;                  // bookkeeping, not an AF field: local ISO date the
+                                            // participant marked it as already reported to AF
+      reportedChangedAt?: number;           // epoch ms of the last change to that mark (sync: latest wins)
     }
 
 ## Views and outputs are derivations

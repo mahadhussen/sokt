@@ -4,6 +4,7 @@ import { buildReportPdf } from './reportPdf'
 
 const rows: ReportRow[] = [
   {
+    id: 'r1',
     jobTitle: 'Lokalvårdare',
     employerName: 'Städ AB',
     employmentType: 'heltid',
@@ -12,6 +13,7 @@ const rows: ReportRow[] = [
     municipality: 'Uppsala',
   },
   {
+    id: 'r2',
     jobTitle: 'Diskare',
     employerName: 'Restaurang AB',
     employmentType: 'timanstalld',
@@ -29,6 +31,19 @@ describe('buildReportPdf', () => {
     // A valid PDF starts with the %PDF- magic bytes.
     const header = String.fromCharCode(...new Uint8Array(out.slice(0, 5)))
     expect(header).toBe('%PDF-')
+  })
+
+  it('delmängd: raden om utelämnade syns och antalet kan inte läsas som hela periodens', () => {
+    const text = (d: ReturnType<typeof buildReportPdf>) =>
+      String.fromCharCode(...new Uint8Array(d.output('arraybuffer')))
+    const subset = text(buildReportPdf(rows, '2026-07-01', '2026-07-31', 4))
+    expect(subset).toContain('ej rapporterade ans')
+    expect(subset).toContain('4 redan rapporterade utel')
+    expect(subset).toContain('Antal ans')
+    expect(subset).toContain('i denna fil')
+    const full = text(buildReportPdf(rows, '2026-07-01', '2026-07-31'))
+    expect(full).not.toContain('ej rapporterade')
+    expect(full).not.toContain('i denna fil')
   })
 
   it('paginates when there are more rows than fit one page', () => {

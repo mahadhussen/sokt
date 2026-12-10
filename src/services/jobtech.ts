@@ -2,7 +2,7 @@
 // Data license: CC-BY-SA, attribute Arbetsförmedlingen. Never scrape.
 
 import type { Job } from '../model/types'
-import { MUNICIPALITIES } from '../jobs/municipalities'
+import { applyPlaceParams } from '../jobs/places'
 import { mapJobTechAd } from '../jobs/mapJobTechAd'
 import type { JobTechAd } from '../jobs/mapJobTechAd'
 
@@ -16,7 +16,9 @@ const HISTORICAL_URL = 'https://historical.api.jobtechdev.se'
 
 export interface JobSearchParams {
   q?: string
-  municipalityId?: string // JobTech municipality concept id
+  // Orter: ett eller flera concept-id (kommuner och län) kommaseparerade — ett
+  // enda id är det gamla formatet. Fältnamnet är kvar för bakåtkompatibilitet.
+  municipalityId?: string
   worktimeExtentId?: string // JobTech worktime-extent concept id
   // AF's "Öppen för alla" mark: employers who focus on competence over
   // circumstances. A real server-side filter, verified against the live API
@@ -56,15 +58,12 @@ function dayAfter(isoDate: string): string {
 export function buildSearchUrl(params: JobSearchParams, archive = false): string {
   const url = new URL('/search', archive ? HISTORICAL_URL : BASE_URL)
   if (params.q) url.searchParams.set('q', params.q)
-  if (params.municipalityId) {
-    // Arkivet svarar 500 på concept-id och vill ha kommunkoden (verifierat
-    // 2026-10-12: Malmö som concept-id ⇒ 500, som 1280 ⇒ 200). Saknas koden
-    // utelämnas ortsfiltret hellre än att hela arkivfrågan dör.
-    const code = archive
-      ? MUNICIPALITIES.find((m) => m.id === params.municipalityId)?.code
-      : params.municipalityId
-    if (code) url.searchParams.set('municipality', code)
-  }
+  // Ett eller flera val (kommuner och/eller län, se jobs/places.ts) ⇒ upprepade
+  // municipality-/region-parametrar. Arkivet svarar 500 på concept-id och vill
+  // ha koder (verifierat 2026-10-12 för kommuner, 2026-12-10 för län; upprepade
+  // parametrar är ELLER även där). Saknas en kod utelämnas just det valet
+  // hellre än att hela arkivfrågan dör.
+  if (params.municipalityId) applyPlaceParams(url, params.municipalityId, archive)
   if (params.worktimeExtentId) url.searchParams.set('worktime-extent', params.worktimeExtentId)
   if (params.openForAll) url.searchParams.set('open_for_all', 'true')
   if (params.onDate) {

@@ -4,6 +4,7 @@ import { useSoktStore } from "../app/store";
 import {
   addApplicationCommand,
   removeApplicationCommand,
+  setReportedCommand,
 } from "../app/commands";
 import {
   buildManualApplication,
@@ -14,11 +15,22 @@ import type {
   ManualField,
 } from "../apply/buildManualApplication";
 import { findDuplicate } from "../apply/duplicates";
+import {
+  NO_FILTER,
+  applicationMonths,
+  countFor,
+  filterApplications,
+  isReported,
+  sortNewestFirst,
+} from "../report/applicationList";
+import type { ListFilter, StatusFilter } from "../report/applicationList";
 import { CopyCell } from "./CopyCell";
+import { ReportedNote } from "./ReportedNote";
 import { cleanJobTitle } from "../report/jobTitle";
 import { todayIso } from "../report/periods";
 import { useT } from "../i18n/useT";
-import type { EmploymentType } from "../model/types";
+import type { Application, EmploymentType } from "../model/types";
+import type { Lang } from "../i18n/translations";
 import { uiEmploymentTypeLabel, uiSurveyLabel } from "../i18n/translations";
 
 // An application made outside Sökt — on the spot, over the phone, from a tip,
@@ -144,18 +156,130 @@ function ManualApplyForm({ onDone }: { onDone: () => void }) {
   );
 }
 
+// "november 2026" / "نوفمبر 2026" / "Nofeembar 2026". Alltid västerländska
+// siffror och gregoriansk kalender, så månaden stämmer med ISO-datumen på
+// korten även i arabiska.
+function monthLabel(lang: Lang, month: string): string {
+  const [year, m] = month.split("-").map(Number);
+  const locale = lang === "ar" ? "ar" : lang === "so" ? "so" : "sv-SE";
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      month: "long",
+      year: "numeric",
+      calendar: "gregory",
+      numberingSystem: "latn",
+    }).format(new Date(year, m - 1, 1));
+  } catch {
+    return month;
+  }
+}
+
+const STATUS_CHOICES: { value: StatusFilter; key: string }[] = [
+  { value: "all", key: "apps.filterAll" },
+  { value: "unreported", key: "apps.filterUnreported" },
+  { value: "reported", key: "apps.filterReported" },
+];
+
+// Kompakt filter, inte en vägg: ett segment för status (synlig etikett) och en
+// <select> för månad (bara månader som har ansökningar, nyaste först). Antalet
+// bakom varje val är exakt det man får om man väljer det, med det andra
+// filtret fasthållet. Mätt: 14 månader gav 512 px chips; nu en fast höjd.
+function ApplicationFilters({
+  applications,
+  filter,
+  onChange,
+}: {
+  applications: Application[];
+  filter: ListFilter;
+  onChange: (next: ListFilter) => void;
+}) {
+  const { t, lang } = useT();
+  const months = applicationMonths(applications);
+  return (
+    <div className="app-filters">
+      <div className="app-filter-field">
+        <span className="app-filter-label" id="apps-status-label">
+          {t("apps.filterStatusLabel")}
+        </span>
+        <div
+          className="segmented"
+          role="group"
+          aria-labelledby="apps-status-label"
+        >
+          {STATUS_CHOICES.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              className="segment"
+              aria-pressed={filter.status === c.value}
+              onClick={() => onChange({ ...filter, status: c.value })}
+            >
+              {t(c.key)}
+              <span className="filter-count">
+                {countFor(applications, filter, { status: c.value })}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {months.length > 1 && (
+        <label className="app-filter-field">
+          <span className="app-filter-label">{t("apps.filterMonthLabel")}</span>
+          <select
+            className="app-month-select"
+            value={filter.month}
+            onChange={(e) => onChange({ ...filter, month: e.target.value })}
+          >
+            <option value="all">
+              {t("apps.filterAllMonths")} (
+              {countFor(applications, filter, { month: "all" })})
+            </option>
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {monthLabel(lang, m)} (
+                {countFor(applications, filter, { month: m })})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
 export function ApplicationsView() {
   const applications = useSoktStore((s) => s.applications);
   const execute = useSoktStore((s) => s.execute);
   const setNotice = useSoktStore((s) => s.setNotice);
   const { t, lang } = useT();
   const [adding, setAdding] = useState(false);
+  const [rawFilter, setFilter] = useState<ListFilter>(NO_FILTER);
+  // En vald månad som inte längre har ansökningar (den sista togs bort) ska
+  // inte lämna en tom lista bakom ett osynligt val.
+  const filter: ListFilter = applicationMonths(applications).includes(
+    rawFilter.month,
+  )
+    ? rawFilter
+    : { ...rawFilter, month: "all" };
+  const visible = sortNewestFirst(filterApplications(applications, filter));
 
   // Deleting is one tap and stays that way — the way back is the undo offer,
   // not a confirmation dialog in front of every delete.
   function remove(id: string) {
     execute(removeApplicationCommand(id));
     setNotice({ key: "notice.removed", undoable: true });
+  }
+
+  // Markera/ångra går genom kommandot så lokal lagring OCH molnsynk tar det,
+  // och Ångra i kvittot tar tillbaka exakt det som just gjordes.
+  function toggleReported(a: Application) {
+    if (isReported(a)) {
+      execute(setReportedCommand([a.id], undefined));
+      setNotice({ key: "notice.reportedUnmarked", undoable: true });
+    } else {
+      execute(setReportedCommand([a.id], todayIso(new Date())));
+      setNotice({ key: "notice.reportedMarked", undoable: true });
+    }
   }
 
   return (
@@ -172,15 +296,39 @@ export function ApplicationsView() {
         </button>
       )}
 
+      {applications.length > 0 && (
+        <ApplicationFilters
+          applications={applications}
+          filter={filter}
+          onChange={setFilter}
+        />
+      )}
+
       {applications.length === 0 ? (
         <p className="muted">{t("apps.empty")}</p>
+      ) : visible.length === 0 ? (
+        <div className="muted">
+          <p>{t("apps.filterNone")}</p>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => setFilter(NO_FILTER)}
+          >
+            {t("apps.filterReset")}
+          </button>
+        </div>
       ) : (
         // Kort, inte tabell: åtta kolumner tvingade fram sidscroll på mobilen,
         // och rapportens tabellform finns kvar under Rapport-fliken där den
         // hör hemma. Samma Application-poster, bara en annan vy.
         <ul className="app-cards">
-          {applications.map((a) => (
-            <li key={a.id} className="app-card">
+          {visible.map((a) => (
+            <li
+              key={a.id}
+              className={
+                isReported(a) ? "app-card app-card-reported" : "app-card"
+              }
+            >
               {/* Samma rena titel som i rapporten, och kopierbar: det är de
                   två fälten som skrivs in i Mina sidor. */}
               <div className="app-card-title">
@@ -196,7 +344,28 @@ export function ApplicationsView() {
                 {a.surveyAnswered &&
                   ` · ${t("table.survey")}: ${uiSurveyLabel(lang, true)}`}
               </p>
+              {a.reportedAt && (
+                // Orden, inte bara färgen: grönt ensamt säger inget till den
+                // som inte ser färg.
+                <ReportedNote
+                  className="app-card-reported-note"
+                  date={a.reportedAt}
+                />
+              )}
               <div className="app-card-actions">
+                <button
+                  type="button"
+                  className={
+                    isReported(a) ? "mark-btn mark-btn-on" : "mark-btn"
+                  }
+                  onClick={() => toggleReported(a)}
+                  aria-label={t(
+                    isReported(a) ? "reported.unmarkAria" : "reported.markAria",
+                    { title: a.jobTitle },
+                  )}
+                >
+                  {t(isReported(a) ? "reported.unmark" : "reported.mark")}
+                </button>
                 {a.jobUrl && (
                   <a href={a.jobUrl} target="_blank" rel="noreferrer">
                     {t("job.ad")}

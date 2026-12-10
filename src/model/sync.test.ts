@@ -111,3 +111,72 @@ describe('mergeRemote', () => {
     expect(result.removedAsDeleted).toBe(0)
   })
 })
+
+describe('mergeRemote: rapporterad-markeringen (senaste ändringen vinner, inte klibbig)', () => {
+  const marked = (t: number) => ({ reportedAt: '2026-08-03', reportedChangedAt: t })
+  const unmarked = (t: number) => ({ reportedChangedAt: t })
+
+  it('avmarkerad på A (senare), kvar markerad på B ⇒ avmarkerad överallt: B:s lokala markering försvinner när kontot har A:s nyare avmarkering', () => {
+    // B:s enhet: markerad vid t=100. Kontot: A avmarkerade vid t=200.
+    const result = mergeRemote(
+      { profile: null, applications: [app('a1', marked(100))] },
+      remote({ applications: [app('a1', unmarked(200))] }),
+    )
+    expect(result.applications[0].reportedAt).toBeUndefined()
+    expect(result.applications[0].reportedChangedAt).toBe(200)
+    expect(result.toUpload).toEqual([])
+  })
+
+  it('och tvärtom: markerad på A (senare), omarkerad på B ⇒ markerad överallt', () => {
+    const result = mergeRemote(
+      { profile: null, applications: [app('a1', unmarked(100))] },
+      remote({ applications: [app('a1', marked(200))] }),
+    )
+    expect(result.applications[0].reportedAt).toBe('2026-08-03')
+    expect(result.toUpload).toEqual([])
+  })
+
+  it('A:s avmarkering hann inte upp: A:s egen nästa synk återinför INTE markeringen, och skickar upp avmarkeringen', () => {
+    const result = mergeRemote(
+      { profile: null, applications: [app('a1', unmarked(200))] },
+      remote({ applications: [app('a1', marked(100))] }),
+    )
+    expect(result.applications[0].reportedAt).toBeUndefined()
+    expect(result.toUpload.map((a) => a.id)).toEqual(['a1'])
+  })
+
+  it('en lokal markering som kontot inte sett (äldre stämpel hos kontot) skickas upp', () => {
+    const result = mergeRemote(
+      { profile: null, applications: [app('a1', marked(200))] },
+      remote({ applications: [app('a1')] }),
+    )
+    expect(result.applications[0].reportedAt).toBe('2026-08-03')
+    expect(result.toUpload.map((a) => a.id)).toEqual(['a1'])
+  })
+
+  it('är kolumnerna kända som saknade skickas inget upp, men lokalt består markeringen', () => {
+    const result = mergeRemote(
+      { profile: null, applications: [app('a1', marked(200))] },
+      remote({ applications: [app('a1')], reportedAtSupported: false }),
+    )
+    expect(result.applications[0].reportedAt).toBe('2026-08-03')
+    expect(result.toUpload).toEqual([])
+  })
+
+  it('lika stämplar: den lokala kopian består, inget skickas', () => {
+    const result = mergeRemote(
+      { profile: null, applications: [app('a1', marked(100))] },
+      remote({ applications: [app('a1', { reportedAt: '2026-08-09', reportedChangedAt: 100 })] }),
+    )
+    expect(result.applications[0].reportedAt).toBe('2026-08-03')
+    expect(result.toUpload).toEqual([])
+  })
+
+  it('övriga fält skrivs fortfarande aldrig över av kontots kopia', () => {
+    const result = mergeRemote(
+      { profile: null, applications: [app('a1', { jobTitle: 'Lokalt' })] },
+      remote({ applications: [app('a1', { jobTitle: 'Moln', ...marked(200) })] }),
+    )
+    expect(result.applications[0]).toMatchObject({ jobTitle: 'Lokalt', reportedAt: '2026-08-03' })
+  })
+})

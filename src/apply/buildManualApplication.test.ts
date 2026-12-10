@@ -94,6 +94,9 @@ describe('buildManualApplication', () => {
     const rows = activityReport([buildManualApplication(complete)], '2026-07-01', '2026-07-31')
     expect(rows).toEqual([
       {
+        // Raden bär sitt id (för "markera som rapporterad"); det är inget
+        // AF-fält och finns inte i text/CSV/PDF.
+        id: 'm1',
         jobTitle: 'Lokalvårdare',
         employerName: 'Rena Ytor AB',
         employmentType: 'deltid',

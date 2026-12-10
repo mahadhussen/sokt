@@ -100,3 +100,40 @@ describe('mergeBackup', () => {
     expect(mergeBackup({ profile: null, applications: [] }, backup).profile).toEqual(profile)
   })
 })
+
+describe('reportedAt i säkerhetskopian', () => {
+  it('markeringen överlever export → import, och en ogiltig markering släpps som oläsbar rad', () => {
+    const parsed = parseBackup(
+      file({
+        applications: [
+          application({ id: 'ok', reportedAt: '2026-08-03' }),
+          application({ id: 'old' }),
+          { ...application({ id: 'bad' }), reportedAt: 123 } as unknown as Application,
+        ],
+      }),
+    )
+    expect(parsed.backup.applications.map((a) => [a.id, a.reportedAt])).toEqual([
+      ['ok', '2026-08-03'],
+      ['old', undefined],
+    ])
+    expect(parsed.droppedApplications).toBe(1)
+  })
+})
+
+describe('mergeBackup: markeringen (senaste ändringen vinner)', () => {
+  const backupWith = (apps: Application[]) => parseBackup(file({ applications: apps })).backup
+
+  it('en nyare markering i backupen läggs på den befintliga posten; övriga fält består', () => {
+    const current = { profile, applications: [application({ jobTitle: 'Lokalt', reportedChangedAt: 100 })] }
+    const merged = mergeBackup(current, backupWith([application({ jobTitle: 'Backup', reportedAt: '2026-08-03', reportedChangedAt: 200 })]))
+    expect(merged.applications[0]).toMatchObject({ jobTitle: 'Lokalt', reportedAt: '2026-08-03', reportedChangedAt: 200 })
+  })
+
+  it('en nyare AVmarkering i backupen tar bort markeringen, en äldre backup rör den inte', () => {
+    const current = { profile, applications: [application({ reportedAt: '2026-08-03', reportedChangedAt: 200 })] }
+    const older = mergeBackup(current, backupWith([application({ reportedChangedAt: 100 })]))
+    expect(older.applications[0].reportedAt).toBe('2026-08-03')
+    const newer = mergeBackup(current, backupWith([application({ reportedChangedAt: 300 })]))
+    expect(newer.applications[0].reportedAt).toBeUndefined()
+  })
+})

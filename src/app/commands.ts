@@ -77,3 +77,78 @@ export function removeApplicationCommand(applicationId: string): Command {
     syncUndo: (cloud) => (removed ? cloud.upsertApplication(removed) : Promise.resolve()),
   }
 }
+
+// En ändring gjord HÄR slår alltid varje stämpel den här enheten redan sett:
+// max(väggklockan, ansökans nuvarande stämpel + 1). Annars kan en enhet med
+// efterslående klocka stämpla sin avmarkering lägre än en inkommen nyare
+// ändring och tyst bli överröstad, och två ändringar inom samma millisekund
+// får lika stämplar (ingen sida vinner). KVARVARANDE GRÄNS: har enheten aldrig
+// sett den andras nyare ändring avgör väggklockorna; det stängs bara helt med
+// en servertidsstämpel.
+function nextStamp(current: Pick<Application, 'reportedChangedAt'>, wallClock: number): number {
+  return Math.max(wallClock, (current.reportedChangedAt ?? 0) + 1)
+}
+
+// Markera ansökningar som redan inrapporterade till Arbetsförmedlingen
+// (reportedAt = lokalt ISO-datum), eller ångra markeringen (reportedAt =
+// undefined). Ett kommando för både en rad och "markera alla i perioden", så
+// Ångra tar tillbaka exakt det som just gjordes och ingenting annat.
+//
+// Varje ändring stämplas med reportedChangedAt (epoch ms) — även avmarkering
+// och även Ångra, som är en NY ändring och inte en återgång till det gamla
+// värdet med den gamla stämpeln. Annars skulle en annan enhets nyare version
+// av markeringen vinna över en Ångra vid nästa synk.
+//
+// Bara poster vars värde faktiskt ändras berörs och synkas: "markera alla"
+// skriver aldrig om en post som redan har ett (äldre) rapporteringsdatum.
+export function setReportedCommand(
+  ids: string[],
+  reportedAt: string | undefined,
+  now: () => number = Date.now,
+): Command {
+  let before: Application[] = []
+  let after: Application[] = []
+  let undone: Application[] = []
+  return {
+    label: reportedAt ? 'Markera som rapporterad' : 'Ångra rapporterad',
+    apply(state) {
+      const wanted = new Set(ids)
+      before = []
+      after = []
+      undone = []
+      const applications = state.applications.map((a) => {
+        if (!wanted.has(a.id)) return a
+        // Markera: redan rapporterad (oavsett datum) lämnas orörd. Avmarkera:
+        // bara de som faktiskt är markerade.
+        if (reportedAt ? a.reportedAt !== undefined : a.reportedAt === undefined) return a
+        const next: Application = { ...a, reportedChangedAt: nextStamp(a, now()) }
+        if (reportedAt) next.reportedAt = reportedAt
+        else delete next.reportedAt
+        before.push(a)
+        after.push(next)
+        return next
+      })
+      return { ...state, applications }
+    },
+    invert(state) {
+      const originals = new Map(before.map((a) => [a.id, a]))
+      undone = []
+      const applications = state.applications.map((a) => {
+        const original = originals.get(a.id)
+        if (!original) return a
+        // Stämpla mot ansökans AKTUELLA stämpel i state (kan ha tagits in från
+        // en annan enhet sedan kommandot kördes), inte mot den som fanns då.
+        const restored: Application = { ...original, reportedChangedAt: nextStamp(a, now()) }
+        undone.push(restored)
+        return restored
+      })
+      return { ...state, applications }
+    },
+    sync: async (cloud) => {
+      for (const a of after) await cloud.upsertApplication(a)
+    },
+    syncUndo: async (cloud) => {
+      for (const a of undone) await cloud.upsertApplication(a)
+    },
+  }
+}

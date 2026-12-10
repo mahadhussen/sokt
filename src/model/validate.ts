@@ -28,6 +28,8 @@ export function isApplication(value: unknown): value is Application {
     typeof a.municipality === 'string' &&
     typeof a.channel === 'string' &&
     (a.jobUrl === undefined || typeof a.jobUrl === 'string') &&
+    (a.reportedAt === undefined || typeof a.reportedAt === 'string') &&
+    (a.reportedChangedAt === undefined || typeof a.reportedChangedAt === 'number') &&
     (a.status === 'sent' || a.status === 'draft')
   )
 }

@@ -1,3 +1,5 @@
+import { placesLabel, sanitizePlaces } from './places'
+
 // A saved job search: the finite set of filters, named for reuse. Pure type.
 // Lives outside the AF model (not report data) but is included in GDPR export.
 
@@ -42,7 +44,11 @@ export interface SearchInput {
 export function searchKey(input: SearchInput): string {
   return [
     input.q.trim().toLowerCase(),
-    input.municipalityId,
+    // Flera orter lagras kommaseparerat i samma fält; ordningen normaliseras
+    // och okända id:n saneras bort, så samma uppsättning och samma beteende
+    // alltid är samma tagg. Ett enda (gammalt) id är
+    // oförändrat.
+    sanitizePlaces(input.municipalityId),
     input.worktimeExtentId,
     input.openForAll ? 'ofa' : '',
   ].join('\u0000')
@@ -161,7 +167,7 @@ export function savedSearchSummary(
 ): string {
   const parts = [
     search.q,
-    search.municipalityId ? municipalityName(search.municipalityId) : undefined,
+    search.municipalityId ? placesLabel(search.municipalityId, municipalityName) : undefined,
     search.worktimeExtentId ? worktimeName(search.worktimeExtentId) : undefined,
     // AF's own mark, kept in Swedish like the municipality names — the tag's
     // name is written once, at creation, in the data's language.

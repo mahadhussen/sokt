@@ -4,6 +4,7 @@ import { applicationStats, isoWeek } from './applicationStats'
 
 function row(overrides: Partial<ReportRow>): ReportRow {
   return {
+    id: 'r1',
     jobTitle: 'Lokalvårdare',
     employerName: 'Städ AB',
     employmentType: 'heltid',

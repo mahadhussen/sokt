@@ -86,4 +86,16 @@ export interface Application {
   channel: string
   jobUrl?: string
   status: 'sent' | 'draft'
+  // Bokföring, inte ett AF-fält: lokalt ISO-datum (YYYY-MM-DD) då deltagaren
+  // markerade ansökan som redan inrapporterad till Arbetsförmedlingen, så den
+  // inte skickas in i aktivitetsrapporten en andra gång. Valfritt — äldre poster
+  // saknar fältet och räknas som ej rapporterade. Påverkar aldrig vilka rader
+  // rapporten innehåller, bara hur de visas och vad "dölj rapporterade" gör.
+  reportedAt?: string
+  // Epoch-ms för SENASTE ändringen av markeringen — satt både när den läggs på
+  // och när den tas bort (och när Ångra backar den). Det är vad som avgör
+  // vilken enhets version av markeringen som vinner vid synk: senaste ändring
+  // vinner, annars återinför en gammal kopia en borttagen markering och en
+  // felaktigt grön ansökan döljs av "visa bara ej rapporterade".
+  reportedChangedAt?: number
 }

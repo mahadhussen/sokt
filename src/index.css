@@ -26,6 +26,12 @@
   --warn-soft-bg: #fef3c7;
   --warn-soft-ink: #92400e;
   --danger: #b91c1c;
+  /* "Rapporterad till AF": tydligt grönt, men text på det håller >= 4,5:1
+     (mätt i webbläsaren 2026-12-10 på #d1fae5: brödtext 14,5:1, fet
+     statusrad och knapp 6,8:1, Ta bort-texten 5,7:1). Alltid med ord, aldrig
+     färg ensam. */
+  --reported-bg: #d1fae5;
+  --reported-border: #34d399;
   --focus-ring: #93c5fd;
   /* Stödformer (nämns-i-annonsen-märken): lila, medvetet skild från både
      accentblått (fakta/yrke) och gult (extern källa). */
@@ -562,7 +568,7 @@ label.checkbox input {
 }
 
 /* ---- Skrivbar ortssökning (combobox över kommun-taxonomin) ---------------
-   Texten filtrerar listan; värdet är alltid ett kommun-id. Rader och kryss
+   Texten filtrerar listan; värdet är alltid kommun-/läns-id:n (flerval). Rader och kryss
    håller --tap, allt positioneras logiskt så arabiskan speglas rätt. */
 
 .search-form .ort-combobox {
@@ -579,11 +585,79 @@ label.checkbox input {
   padding-inline-end: var(--tap);
 }
 
-.ort-input.ort-selected {
-  border-color: var(--accent);
+/* Valda orter som chips ovanför fältet. Hela chipet är en pill med ramen i
+   accentfärg — ordet i chipet, inte färgen, bär informationen. Kryssen är
+   44×44 som resten av tryckytorna. */
+.ort-combobox.ort-has-chips {
+  flex-basis: 320px;
+}
+
+.ort-field {
+  position: relative;
+}
+
+.ort-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.ort-chip {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
   background: var(--accent-soft);
-  font-weight: 600;
   color: var(--accent-dark);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.ort-chip-name {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding-inline: 14px 4px;
+}
+
+/* Dubbel klass slår .search-form button-regeln (blå primärknapp). På mobil
+   sätter den dessutom flex: 1 1 100% på alla knappar i formuläret — krysset
+   blev 107px brett (uppmätt) och pressade ihop namnet till tre rader. */
+.ort-combobox .ort-chip-x {
+  flex: 0 0 var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent-dark);
+  font-size: 1.2rem;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ort-combobox .ort-chip-x:hover {
+  background: transparent;
+  color: var(--ink);
+}
+
+.ort-badge {
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+  color: var(--muted);
 }
 
 /* Dubbel klass slår .search-form button-regeln som annars målar krysset
@@ -1125,6 +1199,210 @@ label.checkbox input {
   display: inline-flex;
   align-items: center;
   min-height: var(--tap);
+}
+
+/* ---- Filter i Ansökningar: ett segment + en månadsväljare --------------- */
+
+.app-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.app-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-filter-label {
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--card);
+}
+
+/* Dubbel klass så andra knappregler aldrig målar om segmenten. */
+.segmented .segment {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  min-height: var(--tap);
+  padding: 0 4px;
+  border: none;
+  border-inline-start: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-meta);
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.segmented .segment:first-child {
+  border-inline-start: none;
+}
+
+/* Valt: fylld ruta + fetstil — inte färg ensam. */
+.segmented .segment[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
+.app-month-select {
+  min-height: var(--tap);
+  width: 100%;
+}
+
+.filter-count {
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.segmented .segment[aria-pressed="true"] .filter-count {
+  color: var(--accent-dark);
+}
+
+/* ---- Markerad som rapporterad: hela kortet/raden grön -------------------- */
+
+.app-card-reported {
+  background: var(--reported-bg);
+  border-color: var(--reported-border);
+  /* Logisk kant: speglas i arabiska. */
+  border-inline-start: 6px solid var(--ok);
+}
+
+.app-card.app-card-reported .app-card-meta {
+  color: var(--ink);
+}
+
+.app-card.app-card-reported .copy-cell {
+  background: transparent;
+  border-color: var(--reported-border);
+}
+
+.app-card-reported-note,
+.reported-note {
+  margin: 0;
+  font-weight: 700;
+  font-size: var(--fs-small);
+  color: var(--ok-ink);
+}
+
+/* Knappen markera / ångra. Dubbel klass-specificitet inte nödvändig utanför
+   .period-row, men rapportens verktygsrad ligger utanför den med flit. */
+.mark-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border: 1px solid var(--ok);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ok-ink);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mark-btn:hover {
+  background: var(--ok-bg);
+}
+
+.mark-btn-on {
+  background: transparent;
+  border-color: var(--ok-ink);
+}
+
+.mark-btn-on:hover {
+  background: rgb(255 255 255 / 0.5);
+}
+
+.report-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.report-filter-toggle {
+  min-height: var(--tap);
+  font-size: var(--fs-small);
+}
+
+.report-hidden {
+  margin: 0;
+}
+
+.report-table tr.row-reported td {
+  background: var(--reported-bg);
+}
+
+.report-table tr.row-reported .copy-cell {
+  background: transparent;
+}
+
+.report-table .mark-col {
+  width: 52px;
+  min-width: 52px;
+  padding: 4px;
+  text-align: center;
+}
+
+/* Kryssruta-knapp, 44×44: tom = ej rapporterad, fylld ✓ = rapporterad. Ordet
+   finns i aria-label och i raden under titeln, så färg/form är inte ensamt. */
+.mark-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 2px solid var(--ok-ink);
+  border-radius: 10px;
+  background: var(--card);
+  color: #fff;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mark-box-on {
+  background: var(--ok-ink);
+}
+
+.reported-note {
+  display: block;
+  padding: 2px 8px 4px;
+}
+
+.reported-note bdi,
+.app-card-reported-note bdi {
+  white-space: nowrap;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ---- Taggar och chips ---------------------------------------------------- */
